@@ -1,0 +1,10 @@
+node_modules/
+public/
+.quartz-cache/
+tsconfig.tsbuildinfo
+.DS_Store
+.obsidian/
+private/
+*.log
+.env
+.env.*

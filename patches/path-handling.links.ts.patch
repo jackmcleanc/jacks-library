@@ -1,0 +1,18 @@
+--- a/quartz/plugins/transformers/links.ts
++++ b/quartz/plugins/transformers/links.ts
+@@ -117,8 +117,16 @@
+                   }
+ 
+                   // need to decodeURIComponent here as WHATWG URL percent-encodes everything
+-                  const full = decodeURIComponent(stripSlashes(destCanonical, true)) as FullSlug
++                  const rawDest = stripSlashes(destCanonical, true)
++                  let decodedDest: string
++                  try {
++                    decodedDest = decodeURIComponent(rawDest)
++                  } catch {
++                    decodedDest = decodeURIComponent(rawDest.replace(/%(?![0-9A-Fa-f]{2})/g, "%25"))
++                  }
++                  const full = decodedDest as FullSlug
+                   const simple = simplifySlug(full)
+                   outgoing.add(simple)
+                   node.properties["data-slug"] = full

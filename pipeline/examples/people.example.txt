@@ -1,0 +1,4 @@
+# Example person-hub names for pipeline/hubs.py (one lowercase name per line).
+# THESE NAMES ARE MADE UP.
+
+jane example

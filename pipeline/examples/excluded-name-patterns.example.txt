@@ -1,0 +1,6 @@
+# Example strings for check_site.py to grep in the built site.
+# One literal (fixed-string) pattern per line, case-insensitive.
+# THESE NAMES ARE MADE UP.
+
+Jane Example
+Example FamilySurname

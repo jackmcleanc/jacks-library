@@ -1,0 +1,6 @@
+# Example exclusion list for publish_filter.py
+# One path per line, relative to the vault root. Optional tab-separated reason.
+# THESE PATHS ARE MADE UP. Do not treat them as notes from the live vault.
+
+notes/example-private-conversation.md	EXAMPLE — a note naming someone you know
+notes/example-family-dinner.md	EXAMPLE — a personal family note

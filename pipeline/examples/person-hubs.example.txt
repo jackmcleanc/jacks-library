@@ -1,0 +1,4 @@
+# Tag-hub notes to drop entirely in publish_filter.py (one name per line).
+# THESE NAMES ARE MADE UP.
+
+jane example

@@ -1,0 +1,25 @@
+@use "./base.scss";
+
+// put your custom CSS here!
+
+// ---- idea-centred site: de-emphasise links to people and sources -------------------------------
+// (classes are added by quartz/plugins/transformers/links.ts; the callout is written by pipeline/restructure.py)
+a.internal.hub-person,
+a.internal.hub-source {
+  color: var(--gray);
+  background-color: transparent;
+  font-size: 0.92em;
+
+  &:hover {
+    color: var(--secondary);
+  }
+}
+
+.callout[data-callout="sources"] {
+  --color: var(--gray);
+  --border: var(--lightgray);
+  --bg: transparent;
+  margin-top: 2.5rem;
+  font-size: 0.88em;
+  opacity: 0.85;
+}

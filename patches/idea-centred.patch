@@ -1,0 +1,475 @@
+diff --git a/quartz.layout.ts b/quartz.layout.ts
+index 970a5be3..b0cf6454 100644
+--- a/quartz.layout.ts
++++ b/quartz.layout.ts
+@@ -6,21 +6,72 @@
+   head: Component.Head(),
+   header: [],
+   afterBody: [],
+-  footer: Component.Footer({
+-    links: {
+-      GitHub: "https://github.com/jackyzha0/quartz",
+-      "Discord Community": "https://discord.gg/cRFFHYye7t",
+-    },
+-  }),
++  footer: Component.Footer({ links: {} }),
+ }
+ 
++// ---- idea-centred navigation (see pipeline/restructure.py) ----
++// Ideas are the primary structure: a top-level "Ideas" section (idea hubs, biggest first) that starts open.
++// Everything else (the folders the notes came from) is collapsed and renamed. People and source hubs are not
++// in the content index, so they never appear here. NB: explorer functions are serialised into the page, so
++// they must be self-contained (no references to anything outside the function body).
++const explorer = Component.Explorer({
++  title: "Explore",
++  folderDefaultState: "collapsed",
++  folderClickBehavior: "link",
++  openFolders: ["Ideas"],
++  order: ["filter", "map", "sort"],
++  filterFn: (node) => {
++    if (node.slugSegment === "tags" || node.slugSegment === "attachments") return false
++    const d: any = node.data
++    // small idea hubs stay reachable from Ideas > "All ideas", but do not crowd the sidebar
++    if (d && d.hubClass === "idea" && !node.isFolder && (d.count ?? 0) < 4) return false
++    return true
++  },
++  mapFn: (node) => {
++    const d: any = node.data
++    if (d && d.hubClass === "idea" && !node.isFolder) {
++      node.displayName = d.title + " (" + d.count + ")"
++    } else if (node.isFolder && node.slug === "Ideas/index") {
++      node.displayName = "Ideas"
++    } else if (node.isFolder && node.slug === "01-Main/index") {
++      node.displayName = "Notes by origin"
++    } else if (node.isFolder && node.slug === "01-Main/Ideas/index") {
++      node.displayName = "Loose idea notes"
++    }
++  },
++  sortFn: (a, b) => {
++    if (a.slug === "Ideas/index") return -1
++    if (b.slug === "Ideas/index") return 1
++    const da: any = a.data
++    const db: any = b.data
++    const ia = !a.isFolder && da && da.hubClass === "idea"
++    const ib = !b.isFolder && db && db.hubClass === "idea"
++    if (ia && ib && da.count !== db.count) return db.count - da.count
++    if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1
++    return a.displayName.localeCompare(b.displayName, undefined, { numeric: true, sensitivity: "base" })
++  },
++})
++
++// Graph: the global graph shows idea hubs only (sized by note count); local graph on a note shows the note and
++// its ideas; on an idea page it shows neighbouring ideas. Person/source links are not in the graph data.
++const graph = Component.Graph({
++  localGraph: { depth: 1, showTags: false, scale: 1.1, repelForce: 0.6, linkDistance: 35, fontSize: 0.65 },
++  globalGraph: {
++    showTags: false,
++    scale: 0.8,
++    repelForce: 1.4,
++    centerForce: 0.12,
++    linkDistance: 55,
++    fontSize: 0.7,
++    enableRadial: false,
++    focusOnHover: true,
++  },
++})
++
+ // components for pages that display a single page (e.g. a single note)
+ export const defaultContentPageLayout: PageLayout = {
+   beforeBody: [
+-    Component.ConditionalRender({
+-      component: Component.Breadcrumbs(),
+-      condition: (page) => page.fileData.slug !== "index",
+-    }),
++    // no breadcrumbs on notes: where a note was filed (book, folder) is not how the site is organised
+     Component.ArticleTitle(),
+     Component.ContentMeta(),
+     Component.TagList(),
+@@ -38,10 +89,10 @@
+         { Component: Component.ReaderMode() },
+       ],
+     }),
+-    Component.Explorer(),
++    explorer,
+   ],
+   right: [
+-    Component.Graph(),
++    graph,
+     Component.DesktopOnly(Component.TableOfContents()),
+     Component.Backlinks(),
+   ],
+@@ -62,7 +113,7 @@
+         { Component: Component.Darkmode() },
+       ],
+     }),
+-    Component.Explorer(),
++    explorer,
+   ],
+   right: [],
+ }
+diff --git a/quartz/components/Explorer.tsx b/quartz/components/Explorer.tsx
+index e4cbcaba..3bb3dba3 100644
+--- a/quartz/components/Explorer.tsx
++++ b/quartz/components/Explorer.tsx
+@@ -14,6 +14,8 @@ type OrderEntries = "sort" | "filter" | "map"
+ export interface Options {
+   title?: string
+   folderDefaultState: "collapsed" | "open"
++  // folders (slug without /index) that start expanded even when folderDefaultState is "collapsed"
++  openFolders?: string[]
+   folderClickBehavior: "collapse" | "link"
+   useSavedState: boolean
+   sortFn: (a: FileTrieNode, b: FileTrieNode) => number
+@@ -68,6 +70,7 @@ export default ((userOpts?: Partial<Options>) => {
+         class={classNames(displayClass, "explorer")}
+         data-behavior={opts.folderClickBehavior}
+         data-collapsed={opts.folderDefaultState}
++        data-open-folders={JSON.stringify(opts.openFolders ?? [])}
+         data-savestate={opts.useSavedState}
+         data-data-fns={JSON.stringify({
+           order: opts.order,
+diff --git a/quartz/components/pages/FolderContent.tsx b/quartz/components/pages/FolderContent.tsx
+index afd4f5d7..f3692bb5 100644
+--- a/quartz/components/pages/FolderContent.tsx
++++ b/quartz/components/pages/FolderContent.tsx
+@@ -105,6 +105,7 @@ export default ((opts?: Partial<FolderContentOptions>) => {
+     return (
+       <div class="popover-hint">
+         <article class={classes}>{content}</article>
++        {!(fileData.frontmatter as any)?.nolist && (
+         <div class="page-listing">
+           {options.showFolderCount && (
+             <p>
+@@ -117,6 +118,7 @@ export default ((opts?: Partial<FolderContentOptions>) => {
+             <PageList {...listProps} />
+           </div>
+         </div>
++        )}
+       </div>
+     )
+   }
+diff --git a/quartz/components/scripts/explorer.inline.ts b/quartz/components/scripts/explorer.inline.ts
+index 3c6851c7..f8d7349f 100644
+--- a/quartz/components/scripts/explorer.inline.ts
++++ b/quartz/components/scripts/explorer.inline.ts
+@@ -7,6 +7,7 @@ type MaybeHTMLElement = HTMLElement | undefined
+ interface ParsedOptions {
+   folderClickBehavior: "collapse" | "link"
+   folderDefaultState: "collapsed" | "open"
++  openFolders: string[]
+   useSavedState: boolean
+   sortFn: (a: FileTrieNode, b: FileTrieNode) => number
+   filterFn: (node: FileTrieNode) => boolean
+@@ -95,6 +96,11 @@ function createFileNode(currentSlug: FullSlug, node: FileTrieNode): HTMLLIElemen
+   return li
+ }
+ 
++// folders listed in the explorer's `openFolders` option start expanded (e.g. the top-level "Ideas")
++function isOpenByDefault(folderPath: string, opts: ParsedOptions) {
++  return opts.openFolders.includes(folderPath.replace(/\/index$/, ""))
++}
++
+ function createFolderNode(
+   currentSlug: FullSlug,
+   node: FileTrieNode,
+@@ -132,7 +138,7 @@ function createFolderNode(
+   // if the saved state is collapsed or the default state is collapsed
+   const isCollapsed =
+     currentExplorerState.find((item) => item.path === folderPath)?.collapsed ??
+-    opts.folderDefaultState === "collapsed"
++    (opts.folderDefaultState === "collapsed" && !isOpenByDefault(folderPath, opts))
+ 
+   // if this folder is a prefix of the current path we
+   // want to open it anyways
+@@ -162,6 +168,7 @@ async function setupExplorer(currentSlug: FullSlug) {
+     const opts: ParsedOptions = {
+       folderClickBehavior: (explorer.dataset.behavior || "collapse") as "collapse" | "link",
+       folderDefaultState: (explorer.dataset.collapsed || "collapsed") as "collapsed" | "open",
++      openFolders: JSON.parse(explorer.dataset.openFolders || "[]") as string[],
+       useSavedState: explorer.dataset.savestate === "true",
+       order: dataFns.order || ["filter", "map", "sort"],
+       sortFn: new Function("return " + (dataFns.sortFn || "undefined"))(),
+@@ -202,7 +209,9 @@ async function setupExplorer(currentSlug: FullSlug) {
+       return {
+         path,
+         collapsed:
+-          previousState === undefined ? opts.folderDefaultState === "collapsed" : previousState,
++          previousState === undefined
++            ? opts.folderDefaultState === "collapsed" && !isOpenByDefault(path, opts)
++            : previousState,
+       }
+     })
+ 
+diff --git a/quartz/components/scripts/graph.inline.ts b/quartz/components/scripts/graph.inline.ts
+index a669b054..1ac570c8 100644
+--- a/quartz/components/scripts/graph.inline.ts
++++ b/quartz/components/scripts/graph.inline.ts
+@@ -31,6 +31,9 @@ type NodeData = {
+   id: SimpleSlug
+   text: string
+   tags: string[]
++  // idea-centred graph: idea hubs are sized by how many notes they gather
++  hub?: boolean
++  count?: number
+ } & SimulationNodeDatum
+ 
+ type SimpleLinkData = {
+@@ -50,6 +53,8 @@ type LinkRenderData = GraphicsInfo & {
+ type NodeRenderData = GraphicsInfo & {
+   simulationData: NodeData
+   label: Text
++  labelBoost: number
++  minLabelAlpha: number
+ }
+ 
+ const localStorageKey = "graph-visited"
+@@ -89,12 +94,25 @@ async function renderGraph(graph: HTMLElement, fullSlug: FullSlug) {
+     enableRadial,
+   } = JSON.parse(graph.dataset["cfg"]!) as D3Config
+ 
+-  const data: Map<SimpleSlug, ContentDetails> = new Map(
++  const rawData: Map<SimpleSlug, ContentDetails> = new Map(
+     Object.entries<ContentDetails>(await fetchData).map(([k, v]) => [
+       simplifySlug(k as FullSlug),
+       v,
+     ]),
+   )
++  // Idea-centred graph (see pipeline/restructure.py). People and source hubs are not in the content
++  // index at all. Global graph = idea hubs only, joined when notes share them. On an idea hub page the
++  // local graph shows neighbouring ideas, not the hundreds of notes underneath.
++  const isGlobal = depth < 0
++  const MIN_GLOBAL_NOTES = 3
++  const currentIsIdeaHub = rawData.get(slug)?.hubClass === "idea"
++  const data: Map<SimpleSlug, ContentDetails> = new Map(
++    [...rawData.entries()].filter(([, v]) => {
++      if (isGlobal) return v.hubClass === "idea" && (v.count ?? 0) >= MIN_GLOBAL_NOTES
++      if (currentIsIdeaHub) return v.hubClass === "idea"
++      return true
++    }),
++  )
+   const links: SimpleLinkData[] = []
+   const tags: SimpleSlug[] = []
+   const validLinks = new Set(data.keys())
+@@ -139,16 +157,25 @@ async function renderGraph(graph: HTMLElement, fullSlug: FullSlug) {
+       }
+     }
+   } else {
+-    validLinks.forEach((id) => neighbourhood.add(id))
++    // global graph: only ideas that are actually connected to another idea
++    const connected = new Set<SimpleSlug>()
++    for (const l of links) {
++      connected.add(l.source)
++      connected.add(l.target)
++    }
++    connected.forEach((id) => neighbourhood.add(id))
+     if (showTags) tags.forEach((tag) => neighbourhood.add(tag))
+   }
+ 
+   const nodes = [...neighbourhood].map((url) => {
+     const text = url.startsWith("tags/") ? "#" + url.substring(5) : (data.get(url)?.title ?? url)
++    const det = data.get(url)
+     return {
+       id: url,
+       text,
+-      tags: data.get(url)?.tags ?? [],
++      tags: det?.tags ?? [],
++      hub: det?.hubClass === "idea",
++      count: det?.count,
+     }
+   })
+   const graphData: { nodes: NodeData[]; links: LinkData[] } = {
+@@ -198,14 +225,25 @@ async function renderGraph(graph: HTMLElement, fullSlug: FullSlug) {
+     const isCurrent = d.id === slug
+     if (isCurrent) {
+       return computedStyleMap["--secondary"]
+-    } else if (visited.has(d.id) || d.id.startsWith("tags/")) {
++    } else if (d.hub || visited.has(d.id) || d.id.startsWith("tags/")) {
+       return computedStyleMap["--tertiary"]
+     } else {
+       return computedStyleMap["--gray"]
+     }
+   }
+ 
++  // idea hubs are drawn larger the more notes they gather; labels grow with them
++  function labelBoostFor(d: NodeData) {
++    if (!d.hub || !d.count) return 1
++    return 1 + Math.min(0.9, Math.log10(Math.max(d.count, 10) / 10) * 0.45)
++  }
++  function minLabelAlphaFor(d: NodeData) {
++    if (!d.hub || !d.count) return 0
++    return isGlobal ? (d.count >= 80 ? 1 : d.count >= 40 ? 0.55 : 0) : 1
++  }
++
+   function nodeRadius(d: NodeData) {
++    if (d.hub && d.count) return 2.5 + Math.sqrt(d.count) * (isGlobal ? 0.6 : 0.45)
+     const numLinks = graphData.links.filter(
+       (l) => l.source.id === d.id || l.target.id === d.id,
+     ).length
+@@ -279,10 +317,10 @@ async function renderGraph(graph: HTMLElement, fullSlug: FullSlug) {
+     tweens.get("label")?.stop()
+     const tweenGroup = new TweenGroup()
+ 
+-    const defaultScale = 1 / scale
+-    const activeScale = defaultScale * 1.1
+     for (const n of nodeRenderData) {
+       const nodeId = n.simulationData.id
++      const defaultScale = (1 / scale) * n.labelBoost
++      const activeScale = defaultScale * 1.1
+ 
+       if (hoveredNodeId === nodeId) {
+         tweenGroup.add(
+@@ -374,20 +412,23 @@ async function renderGraph(graph: HTMLElement, fullSlug: FullSlug) {
+   for (const n of graphData.nodes) {
+     const nodeId = n.id
+ 
++    const labelBoost = labelBoostFor(n)
++    const minLabelAlpha = minLabelAlphaFor(n)
+     const label = new Text({
+       interactive: false,
+       eventMode: "none",
+       text: n.text,
+-      alpha: 0,
++      alpha: minLabelAlpha,
+       anchor: { x: 0.5, y: 1.2 },
+       style: {
+         fontSize: fontSize * 15,
+         fill: computedStyleMap["--dark"],
+         fontFamily: computedStyleMap["--bodyFont"],
++        fontWeight: labelBoost > 1.3 ? "bold" : "normal",
+       },
+       resolution: window.devicePixelRatio * 4,
+     })
+-    label.scale.set(1 / scale)
++    label.scale.set((1 / scale) * labelBoost)
+ 
+     let oldLabelOpacity = 0
+     const isTagNode = nodeId.startsWith("tags/")
+@@ -426,6 +467,8 @@ async function renderGraph(graph: HTMLElement, fullSlug: FullSlug) {
+       simulationData: n,
+       gfx,
+       label,
++      labelBoost,
++      minLabelAlpha,
+       color: color(n),
+       alpha: 1,
+       active: false,
+@@ -514,9 +557,9 @@ async function renderGraph(graph: HTMLElement, fullSlug: FullSlug) {
+           let scaleOpacity = Math.max((scale - 1) / 3.75, 0)
+           const activeNodes = nodeRenderData.filter((n) => n.active).flatMap((n) => n.label)
+ 
+-          for (const label of labelsContainer.children) {
+-            if (!activeNodes.includes(label)) {
+-              label.alpha = scaleOpacity
++          for (const n of nodeRenderData) {
++            if (!activeNodes.includes(n.label)) {
++              n.label.alpha = Math.max(scaleOpacity, n.minLabelAlpha)
+             }
+           }
+         }),
+diff --git a/quartz/plugins/emitters/contentIndex.tsx b/quartz/plugins/emitters/contentIndex.tsx
+index 56392b35..26079f4b 100644
+--- a/quartz/plugins/emitters/contentIndex.tsx
++++ b/quartz/plugins/emitters/contentIndex.tsx
+@@ -7,6 +7,7 @@ import { QuartzEmitterPlugin } from "../types"
+ import { toHtml } from "hast-util-to-html"
+ import { write } from "./helpers"
+ import { i18n } from "../../i18n"
++import path from "path"
+ 
+ export type ContentIndexMap = Map<FullSlug, ContentDetails>
+ export type ContentDetails = {
+@@ -17,6 +18,9 @@ export type ContentDetails = {
+   tags: string[]
+   content: string
+   richContent?: string
++  // idea-centred navigation: set from hub frontmatter (hubclass / notecount) by pipeline/restructure.py
++  hubClass?: string
++  count?: number
+   date?: Date
+   description?: string
+ }
+@@ -99,15 +103,38 @@ export const ContentIndex: QuartzEmitterPlugin<Partial<Options>> = (opts) => {
+     async *emit(ctx, content) {
+       const cfg = ctx.cfg.configuration
+       const linkIndex: ContentIndexMap = new Map()
++      // Idea-centred site: PERSON/SOURCE hub pages stay published (links resolve) but are kept out of
++      // the content index, so they never reach the graph, explorer or search. Notes' links to them are
++      // dropped from the index too, and idea hubs get graph edges from their `related` frontmatter
++      // (co-occurring ideas) instead of one edge per note.
++      const ideaHubSlugByName = new Map<string, SimpleSlug>()
++      for (const [, f] of content) {
++        if ((f.data.frontmatter as any)?.hubclass === "idea") {
++          const base = path.basename(f.data.relativePath!, ".md").toLowerCase()
++          ideaHubSlugByName.set(base, simplifySlug(f.data.slug!))
++        }
++      }
++      const isHiddenHubSlug = (s: string) => s.startsWith("People/") || s.startsWith("Sources/")
+       for (const [tree, file] of content) {
+         const slug = file.data.slug!
++        const fmAny = (file.data.frontmatter ?? {}) as any
++        const hubClass: string | undefined = fmAny.hubclass
++        if (hubClass === "person" || hubClass === "source") continue
++        let indexLinks: SimpleSlug[] = (file.data.links ?? []).filter((l) => !isHiddenHubSlug(l))
++        if (hubClass === "idea") {
++          indexLinks = ((fmAny.related ?? []) as string[])
++            .map((n) => ideaHubSlugByName.get(String(n).toLowerCase()))
++            .filter((x): x is SimpleSlug => x !== undefined)
++        }
+         const date = getDate(ctx.cfg.configuration, file.data) ?? new Date()
+         if (opts?.includeEmptyFiles || (file.data.text && file.data.text !== "")) {
+           linkIndex.set(slug, {
+             slug,
+             filePath: file.data.relativePath!,
+             title: file.data.frontmatter?.title!,
+-            links: file.data.links ?? [],
++            hubClass,
++            count: hubClass ? Number(fmAny.notecount ?? 0) : undefined,
++            links: indexLinks,
+             tags: file.data.frontmatter?.tags ?? [],
+             content: file.data.text ?? "",
+             richContent: opts?.rssFullHtml
+diff --git a/quartz/plugins/transformers/links.ts b/quartz/plugins/transformers/links.ts
+index a043558c..7ee0da83 100644
+--- a/quartz/plugins/transformers/links.ts
++++ b/quartz/plugins/transformers/links.ts
+@@ -130,6 +130,10 @@ export const CrawlLinks: QuartzTransformerPlugin<Partial<Options>> = (userOpts)
+                   const simple = simplifySlug(full)
+                   outgoing.add(simple)
+                   node.properties["data-slug"] = full
++                  // idea-centred site: tag links to people / sources are visually quieter (see custom.scss)
++                  if (full.startsWith("People/")) classes.push("hub-person")
++                  else if (full.startsWith("Sources/")) classes.push("hub-source")
++                  else if (full.startsWith("Ideas/")) classes.push("hub-idea")
+                 }
+ 
+                 // rewrite link internals if prettylinks is on
+diff --git a/quartz/styles/custom.scss b/quartz/styles/custom.scss
+index b0c09dcb..0bac2852 100644
+--- a/quartz/styles/custom.scss
++++ b/quartz/styles/custom.scss
+@@ -1,3 +1,25 @@
+ @use "./base.scss";
+ 
+ // put your custom CSS here!
++
++// ---- idea-centred site: de-emphasise links to people and sources -------------------------------
++// (classes are added by quartz/plugins/transformers/links.ts; the callout is written by pipeline/restructure.py)
++a.internal.hub-person,
++a.internal.hub-source {
++  color: var(--gray);
++  background-color: transparent;
++  font-size: 0.92em;
++
++  &:hover {
++    color: var(--secondary);
++  }
++}
++
++.callout[data-callout="sources"] {
++  --color: var(--gray);
++  --border: var(--lightgray);
++  --bg: transparent;
++  margin-top: 2.5rem;
++  font-size: 0.88em;
++  opacity: 0.85;
++}
